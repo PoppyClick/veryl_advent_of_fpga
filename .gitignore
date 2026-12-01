@@ -3,6 +3,8 @@
 /target
 /dependencies
 *.f
+synthesis/
+implementation/
 
 # Verilator
 obj_dir/
