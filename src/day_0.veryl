@@ -1,0 +1,17 @@
+// --------------------------------------------------------------------
+// Day 0 solution
+// --------------------------------------------------------------------
+// This file is just a test, UART is looped back.
+
+module day_0 #() (
+    clk       : input  clock   , // System clock
+    rst       : input  reset   , // System reset
+    u_data_rx : input  logic<8>, // UART data frame
+    u_data_tx : output logic<8>, // UART data frame
+    u_valid_rx: input  logic   , // UART data valid
+    u_valid_tx: output logic   , // UART data valid
+) {
+
+    assign u_data_tx  = u_data_rx;
+    assign u_valid_tx = u_valid_rx;
+}

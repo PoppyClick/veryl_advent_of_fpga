@@ -1,5 +1,5 @@
 # Project info
-PRJ = aof
+PRJ = veryl_advent_of_fpga
 TOP = top
 
 # Project target performances

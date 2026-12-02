@@ -15,12 +15,12 @@
 //  - G_DAY: exercice solution to implement (0 is reserved, uart loopback test)
 
 module top #(
-    param G_CLK_FREQ: f32 = 40.0,
-    param G_DAY     : u8  = 0   ,
+    param G_CLK_FREQ: u8 = 50,
+    param G_DAY     : u8 = 0 ,
 ) (
-    CLK0       : input  clock, // External clock, coming from the on-board PLL
-    DBG_UART_RX: input  logic, // UART RX debug input, from RP2040
-    DBG_UART_TX: output logic, // UART TX debug output, from RP2040
+    CLK0   : input  clock, // External clock, coming from the on-board PLL
+    UART_RX: input  logic, // UART RX input, from RP2040
+    UART_TX: output logic, // UART TX output, from RP2040
 ) {
 
     // --------------------------------------------------------------------
@@ -33,13 +33,14 @@ module top #(
     // Variables
     // --------------------------------------------------------------------
     // System
-    var clk: '_ clock          ; // System clock
+    var clk: '_ clock          ; // System clock, set as default clock domain
     var rst:    reset_async_low; // System reset
 
     // UART
-    var u_data_rx: logic<8>; // UART rx data frame
-    var u_data_tx: logic<8>; // UART tx data frame
-    var u_valid  : logic   ; // UART data valid
+    var u_data_rx : logic<8>; // UART rx data frame
+    var u_data_tx : logic<8>; // UART tx data frame
+    var u_valid_rx: logic   ; // UART rx data valid
+    var u_valid_tx: logic   ; // UART tx data valid
 
     // Unused
     var _tx_active          : logic;
@@ -54,41 +55,57 @@ module top #(
     // --------------------------------------------------------------------
     // Modules instanciation
     // --------------------------------------------------------------------
-    inst u_rx: rx (
-        i_Clk      : clk        ,
-        i_RX_Serial: DBG_UART_RX,
-        o_RX_DV    : u_valid    ,
-        o_RX_Byte  : u_data_rx  ,
-    );
-
-    inst u_tx: tx (
-        i_Clk      : clk        ,
-        i_TX_DV    : u_valid    ,
-        i_TX_Byte  : u_data_tx  ,
-        o_TX_Active: _tx_active  ,
-        o_TX_Serial: DBG_UART_TX,
-        o_TX_Done  : _tx_done    ,
-    );
-
-    inst pll: $sv::CC_PLL #(
-        REF_CLK: 10     ,
-        OUT_CLK: G_CLK_FREQ    ,
-        PERF_MD: "SPEED",
+    inst inst_rx: rx #(
+        G_CLK_DIV: C_UART_CLK_DIV,
     ) (
-        CLK_REF            : CLK0               ,
-        USR_CLK_REF        : 0        ,
-        CLK_FEEDBACK       : 0       ,
-        USR_LOCKED_STDY_RST: 0,
+        i_Clk      : clk       ,
+        i_RX_Serial: UART_RX   ,
+        o_RX_DV    : u_valid_rx,
+        o_RX_Byte  : u_data_rx ,
+    );
+
+    inst inst_tx: tx #(
+        G_CLK_DIV: C_UART_CLK_DIV,
+    ) (
+        i_Clk      : clk       ,
+        i_TX_DV    : u_valid_tx,
+        i_TX_Byte  : u_data_tx ,
+        o_TX_Active: _tx_active,
+        o_TX_Serial: UART_TX   ,
+        o_TX_Done  : _tx_done  ,
+    );
+
+    inst inst_pll: $sv::CC_PLL #(
+        REF_CLK: 10              ,
+        OUT_CLK: G_CLK_FREQ as u8,
+        PERF_MD: "SPEED"         ,
+    ) (
+        CLK_REF            : CLK0                ,
+        USR_CLK_REF        : 0                   ,
+        CLK_FEEDBACK       : 0                   ,
+        USR_LOCKED_STDY_RST: 0                   ,
         USR_PLL_LOCKED_STDY: _usr_pll_locked_stdy,
         USR_PLL_LOCKED     : _usr_pll_locked     ,
-        CLK0               : clk                ,
-        CLK90              : _clk90             ,
+        CLK0               : clk                 ,
+        CLK90              : _clk90              ,
         CLK180             : _clk180             ,
-        CLK270             : _clk270        ,
-        CLK_REF_OUT        : _clk_ref_out            ,
+        CLK270             : _clk270             ,
+        CLK_REF_OUT        : _clk_ref_out        ,
     );
 
-    inst rst_gen: $sv::CC_USR_RSTN (
+    inst inst_rst: $sv::CC_USR_RSTN (
         USR_RSTN: rst,
     );
+
+    // --------------------------------------------------------------------
+    // Day solution instanciation
+    // --------------------------------------------------------------------
+    if G_DAY == 1 :day {
+        // TODO
+    } else if G_DAY == 2 {
+        // TODO
+    } else {
+        // DAY 0: Testing uart loopback
+        inst inst_day_0: day_0 ( clk, rst, u_data_rx, u_data_tx, u_valid_rx, u_valid_tx );
+    }
 }
