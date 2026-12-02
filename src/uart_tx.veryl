@@ -1,0 +1,121 @@
+// -------------------------------------------------------------------
+// UART TX - Adapted from http://www.nandland.com
+// -------------------------------------------------------------------
+// This file contains the UART Transmitter.  This transmitter is able
+// to transmit 8 bits of serial data, one start bit, one stop bit,
+// and no parity bit.  When transmit is complete o_TX_Done will be
+// driven high for one clock cycle.
+//
+// Set Generic G_CLK_DIV as follows:
+// G_CLK_DIV = (Frequency of i_Clk)/(Frequency of UART)
+// Example: 10 MHz Clock, 115200 baud UART
+// (10000000)/(115200) = 87
+
+module tx #(
+    param G_CLK_DIV: u16 = 87, // Needs to be set correctly
+) (
+    i_Clk      : input  clock   ,
+    i_TX_DV    : input  logic   ,
+    i_TX_Byte  : input  logic<8>,
+    o_TX_Active: output logic   ,
+    o_TX_Serial: output logic   ,
+    o_TX_Done  : output logic   ,
+) {
+
+    enum t_SM_Main {
+        s_Idle,
+        s_TX_Start_Bit,
+        s_TX_Data_Bits,
+        s_TX_Stop_Bit,
+        s_Cleanup,
+    }
+
+    var r_SM_Main  : t_SM_Main   ;
+    var r_Clk_Count: u16         ;
+    var r_Bit_Index: logic    <3>;
+    var r_TX_Data  : logic    <8>; // 8 Bits Data
+    var r_TX_Done  : logic       ;
+    var r_TX_Active: logic       ;
+
+    always_ff {
+        case r_SM_Main {
+            t_SM_Main::s_Idle: {
+                r_TX_Active = 0;
+                o_TX_Serial = 1; // Drive Line High for Idle
+                r_TX_Done   = 0;
+                r_Clk_Count = 0;
+                r_Bit_Index = 0;
+
+                if i_TX_DV {
+                    r_TX_Data = i_TX_Byte;
+                    r_SM_Main = t_SM_Main::s_TX_Start_Bit;
+                } else {
+                    r_SM_Main = t_SM_Main::s_Idle;
+                }
+            }
+
+            t_SM_Main::s_TX_Start_Bit: {
+                // Send out Start Bit. Start bit = 0
+                r_TX_Active = 1;
+                o_TX_Serial = 0;
+
+                // Wait G_CLK_DIV-1 clock cycles for start bit to finish
+                if r_Clk_Count <: G_CLK_DIV - 1 {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_TX_Start_Bit;
+                } else {
+                    r_Clk_Count = 0;
+                    r_SM_Main   = t_SM_Main::s_TX_Data_Bits;
+                }
+            }
+
+            t_SM_Main::s_TX_Data_Bits: {
+                // Wait G_CLK_DIV-1 clock cycles for data bits to finish
+                o_TX_Serial = r_TX_Data[r_Bit_Index];
+
+                if r_Clk_Count <: G_CLK_DIV - 1 {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_TX_Data_Bits;
+                } else {
+                    r_Clk_Count = 0;
+
+                    // Check if we have sent out all bits
+                    if r_Bit_Index <: 7 {
+                        r_Bit_Index = r_Bit_Index + 1;
+                        r_SM_Main   = t_SM_Main::s_TX_Data_Bits;
+                    } else {
+                        r_Bit_Index = 0;
+                        r_SM_Main   = t_SM_Main::s_TX_Stop_Bit;
+                    }
+                }
+            }
+
+            t_SM_Main::s_TX_Stop_Bit: {
+                // Sent out Stop bit. Stop bit = 1
+                o_TX_Serial = 1;
+
+                // Wait G_CLK_DIV-1 clock cycles for Stop bit to finish
+                if r_Clk_Count == G_CLK_DIV - 1 {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_TX_Stop_Bit;
+                } else {
+                    r_TX_Done   = 1;
+                    r_Clk_Count = 0;
+                    r_SM_Main   = t_SM_Main::s_Cleanup;
+                }
+            }
+
+            t_SM_Main::s_Cleanup: {
+                // Stay here for 1 clock
+                r_TX_Active = 0;
+                r_TX_Done   = 1;
+                r_SM_Main   = t_SM_Main::s_Idle;
+            }
+
+            default: r_SM_Main = t_SM_Main::s_Idle;
+        }
+    }
+
+    assign o_TX_Active = r_TX_Active;
+    assign o_TX_Done   = r_TX_Done;
+}

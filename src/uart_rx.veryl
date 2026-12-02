@@ -1,0 +1,123 @@
+// --------------------------------------------------------------------
+// UART RX - Adapted from http://www.nandland.com
+// --------------------------------------------------------------------
+// This file contains the UART Receiver.  This receiver is able to
+// receive 8 bits of serial data, one start bit, one stop bit,
+// and no parity bit. When receive is complete o_rx_dv will be
+// driven high for one clock cycle.
+//
+// Set Generic G_CLK_DIV as follows:
+// G_CLK_DIV = (Frequency of i_Clk)/(Frequency of UART)
+// Example: 10 MHz Clock, 115200 baud UART
+// (10000000)/(115200) = 87
+
+module rx #(
+    param G_CLK_DIV: u8 = 87,
+) (
+    i_Clk      : input  clock   ,
+    i_RX_Serial: input  logic   ,
+    o_RX_DV    : output logic   ,
+    o_RX_Byte  : output logic<8>,
+) {
+
+    enum t_SM_Main {
+        s_Idle,
+        s_RX_Start_Bit,
+        s_RX_Data_Bits,
+        s_RX_Stop_Bit,
+        s_Cleanup,
+    }
+    var r_SM_Main: t_SM_Main;
+
+    var r_RX_Data  : logic;
+    var r_RX_Data_R: logic;
+
+    var r_Clk_Count: u8      ;
+    var r_Bit_Index: logic<3>; // 8 Bits Data
+    var r_RX_Byte  : logic<8>;
+    var r_RX_DV    : logic   ;
+
+    assign o_RX_DV   = r_RX_DV;
+    assign o_RX_Byte = r_RX_Byte;
+
+    // Purpose: Double-register the incoming data.
+    // This allows it to be used in the UART RX Clock Domain.
+    // (It removes problems caused by metastabiliy)
+    always_ff {
+        r_RX_Data_R = i_RX_Serial;
+        r_RX_Data   = r_RX_Data_R;
+    }
+
+    // Purpose: Control RX state machine
+    always_ff {
+        case r_SM_Main {
+
+            t_SM_Main::s_Idle: {
+                r_RX_DV     = 0;
+                r_Clk_Count = 0;
+                r_Bit_Index = 0;
+                // Start bit detected
+                if ~r_RX_Data { // Start bit detected
+                    r_SM_Main = t_SM_Main::s_RX_Start_Bit;
+                } else {
+                    r_SM_Main = t_SM_Main::s_Idle;
+                }
+            }
+
+            t_SM_Main::s_RX_Start_Bit: {
+                // Check middle of start bit to make sure it's still low
+                if r_Clk_Count == (G_CLK_DIV - 1) / 2 {
+                    if !r_RX_Data {
+                        r_Clk_Count = 0; // Reset counter since we found the middle
+                        r_SM_Main   = t_SM_Main::s_RX_Data_Bits;
+                    } else {
+                        r_SM_Main = t_SM_Main::s_Idle; // False detection, return to Idle
+                    }
+                } else {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_RX_Start_Bit;
+                }
+            }
+
+            t_SM_Main::s_RX_Data_Bits: {
+                // Wait G_CLK_DIV-1 clock cycles to sample serial data
+                if r_Clk_Count <: G_CLK_DIV - 1 {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_RX_Data_Bits;
+                } else {
+                    r_Clk_Count            = 0;
+                    r_RX_Byte[r_Bit_Index] = r_RX_Data;
+
+                    // Check if we have sent out all bits
+                    if r_Bit_Index <: 7 {
+                        r_Bit_Index += 1;
+                        r_SM_Main   =  t_SM_Main::s_RX_Data_Bits;
+                    } else {
+                        r_Bit_Index = 0;
+                        r_SM_Main   = t_SM_Main::s_RX_Stop_Bit;
+                    }
+                }
+            }
+
+            t_SM_Main::s_RX_Stop_Bit: {
+                // Receive stop bit. Stop bit = 1
+                if r_Clk_Count <: G_CLK_DIV - 1 {
+                    r_Clk_Count += 1;
+                    r_SM_Main   =  t_SM_Main::s_RX_Stop_Bit;
+                } else {
+                    r_RX_DV     = 1;
+                    r_Clk_Count = 0;
+                    r_SM_Main   = t_SM_Main::s_Cleanup;
+                }
+            }
+
+            t_SM_Main::s_Cleanup: {
+                // Stay here 1 clock
+                r_SM_Main = t_SM_Main::s_Idle;
+                r_RX_DV   = 0;
+            }
+
+            default: r_SM_Main = t_SM_Main::s_Idle;
+        }
+    }
+}

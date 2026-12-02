@@ -1,0 +1,94 @@
+// --------------------------------------------------------------------
+// Top level module
+// --------------------------------------------------------------------
+// This file contains the following modules :
+//  - CC_PLL for clock generation
+//  - CC_RST for reset generation
+//  - UART RX module
+//  - UART TX module
+//  - ...
+//
+// --------------------------------------------------------------------
+// Generics
+// --------------------------------------------------------------------
+//  - G_CLK_FREQ: targeted clock frequency, in MHz
+//  - G_DAY: exercice solution to implement (0 is reserved, uart loopback test)
+
+module top #(
+    param G_CLK_FREQ: f32 = 40.0,
+    param G_DAY     : u8  = 0   ,
+) (
+    CLK0       : input  clock, // External clock, coming from the on-board PLL
+    DBG_UART_RX: input  logic, // UART RX debug input, from RP2040
+    DBG_UART_TX: output logic, // UART TX debug output, from RP2040
+) {
+
+    // --------------------------------------------------------------------
+    // Constants
+    // --------------------------------------------------------------------
+    const C_UART_BAUDRATE: u32 = 115200;
+    const C_UART_CLK_DIV : u16 = (G_CLK_FREQ * 1000000 / C_UART_BAUDRATE) as u16;
+
+    // --------------------------------------------------------------------
+    // Variables
+    // --------------------------------------------------------------------
+    // System
+    var clk: '_ clock          ; // System clock
+    var rst:    reset_async_low; // System reset
+
+    // UART
+    var u_data_rx: logic<8>; // UART rx data frame
+    var u_data_tx: logic<8>; // UART tx data frame
+    var u_valid  : logic   ; // UART data valid
+
+    // Unused
+    var _tx_active          : logic;
+    var _tx_done            : logic;
+    var _usr_pll_locked_stdy: logic;
+    var _usr_pll_locked     : logic;
+    var _clk90              : logic;
+    var _clk180             : logic;
+    var _clk270             : logic;
+    var _clk_ref_out        : logic;
+
+    // --------------------------------------------------------------------
+    // Modules instanciation
+    // --------------------------------------------------------------------
+    inst u_rx: rx (
+        i_Clk      : clk        ,
+        i_RX_Serial: DBG_UART_RX,
+        o_RX_DV    : u_valid    ,
+        o_RX_Byte  : u_data_rx  ,
+    );
+
+    inst u_tx: tx (
+        i_Clk      : clk        ,
+        i_TX_DV    : u_valid    ,
+        i_TX_Byte  : u_data_tx  ,
+        o_TX_Active: _tx_active  ,
+        o_TX_Serial: DBG_UART_TX,
+        o_TX_Done  : _tx_done    ,
+    );
+
+    inst pll: $sv::CC_PLL #(
+        REF_CLK: 10     ,
+        OUT_CLK: G_CLK_FREQ    ,
+        PERF_MD: "SPEED",
+    ) (
+        CLK_REF            : CLK0               ,
+        USR_CLK_REF        : 0        ,
+        CLK_FEEDBACK       : 0       ,
+        USR_LOCKED_STDY_RST: 0,
+        USR_PLL_LOCKED_STDY: _usr_pll_locked_stdy,
+        USR_PLL_LOCKED     : _usr_pll_locked     ,
+        CLK0               : clk                ,
+        CLK90              : _clk90             ,
+        CLK180             : _clk180             ,
+        CLK270             : _clk270        ,
+        CLK_REF_OUT        : _clk_ref_out            ,
+    );
+
+    inst rst_gen: $sv::CC_USR_RSTN (
+        USR_RSTN: rst,
+    );
+}
